@@ -246,6 +246,11 @@
   let pv = null; // 一覧の「見る」で選んだ素材({ clip })。なければ、「範囲を追加」の横の設定で見る
   let timer = null;
   let running = false;
+  // ブラウザのタブの名前に、書き出しの進み具合と完了を出す(ほかのタブを見ていても、分かるように)
+  const BASE_TITLE = document.title;
+  let titleDone = false;
+  const resetTitle = () => { if (titleDone) { titleDone = false; document.title = BASE_TITLE; } };
+  ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, resetTitle)); // 完了の表示は、画面を触ったら元に戻す
 
   const api = async (path, body) => {
     const r = await fetch(path, {
@@ -649,6 +654,10 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
       $('run').disabled = s.running;
       const pct = s.running ? s.percent : (s.error ? s.percent : 100);
       $('progBar').style.width = pct + '%';
+      if (s.running) {
+        const all = s.merging ? 99 : Math.min(99, Math.floor(((s.index + s.percent / 100) / Math.max(1, s.total)) * 100));
+        document.title = `【${all}%】書き出し中 - ${BASE_TITLE}`;
+      }
       const now = s.merging ? '1つのファイルにつなげています…' : `${s.index + 1} / ${s.total} 件目を書き出し中… ${Math.floor(s.percent)}%`;
       $('progText').textContent = s.running ? now : (s.error ? '' : '完了しました');
       $('openOut').disabled = false;
@@ -663,6 +672,8 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
       });
       $('resTbl').hidden = !s.results.length;
       if (!s.running) {
+        document.title = !s.error ? `【完了】書き出しが終わりました - ${BASE_TITLE}` : s.error === '中止しました' ? `【中止】書き出しを中止しました - ${BASE_TITLE}` : `【エラー】書き出しが止まりました - ${BASE_TITLE}`;
+        titleDone = true;
         clearInterval(timer);
         $('run').disabled = !clips.length;
         if (s.error) $('runErr').textContent = s.error;
