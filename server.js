@@ -39,9 +39,9 @@ function findBin(name) {
 const FFMPEG = findBin('ffmpeg');
 const FFPROBE = findBin('ffprobe');
 
-function runCapture(cmd, args) {
+function runCapture(cmd, args, env) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { windowsHide: true });
+    const p = spawn(cmd, args, { windowsHide: true, env: env ? { ...process.env, ...env } : process.env });
     let out = '';
     let err = '';
     p.stdout.setEncoding('utf8');
@@ -54,14 +54,15 @@ function runCapture(cmd, args) {
 }
 
 // Windows の「ファイルを選ぶ」「フォルダを選ぶ」画面を出す(PowerShell を使う)
-function psDialog(script) {
+// env: 画面に渡す値(ファイル名など)。命令文に直接入れず、環境変数で渡す(安全のため)
+function psDialog(script, env) {
   const full =
     '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;' +
     'Add-Type -AssemblyName System.Windows.Forms;' +
     '$f=New-Object System.Windows.Forms.Form;$f.TopMost=$true;' +
     script;
   const enc = Buffer.from(full, 'utf16le').toString('base64');
-  return runCapture('powershell.exe', ['-NoProfile', '-STA', '-EncodedCommand', enc]).then((r) =>
+  return runCapture('powershell.exe', ['-NoProfile', '-STA', '-EncodedCommand', enc], env).then((r) =>
     r.out.replace(/^﻿/, '').trim(),
   );
 }
@@ -69,6 +70,17 @@ const PICK_FILES =
   "$d=New-Object System.Windows.Forms.OpenFileDialog;$d.Title='使う動画を、選んでください(まとめて選ぶときは、Ctrl を押しながらクリック)';$d.Multiselect=$true;" +
   "$d.Filter='動画ファイル|*.mp4;*.mov;*.mkv;*.avi;*.m4v;*.webm;*.ts;*.mts;*.m2ts;*.rm;*.rmvb;*.wmv;*.flv|すべてのファイル|*.*';" +
   'if($d.ShowDialog($f) -eq \'OK\'){$d.FileNames -join "`n"}';
+// 編集内容のファイル(.mp4cut)を保存する・開く画面
+const SAVE_PROJECT =
+  "$d=New-Object System.Windows.Forms.SaveFileDialog;$d.Title='編集内容を保存';" +
+  "$d.Filter='動画カットの編集ファイル (*.mp4cut)|*.mp4cut';$d.DefaultExt='mp4cut';$d.AddExtension=$true;$d.OverwritePrompt=$true;" +
+  "$d.FileName=$env:MP4CUT_NAME;if($env:MP4CUT_DIR -and (Test-Path -LiteralPath $env:MP4CUT_DIR)){$d.InitialDirectory=$env:MP4CUT_DIR};" +
+  "if($d.ShowDialog($f) -eq 'OK'){$d.FileName}";
+const OPEN_PROJECT =
+  "$d=New-Object System.Windows.Forms.OpenFileDialog;$d.Title='保存した編集内容を開く';" +
+  "$d.Filter='動画カットの編集ファイル (*.mp4cut)|*.mp4cut|すべてのファイル|*.*';" +
+  "if($env:MP4CUT_DIR -and (Test-Path -LiteralPath $env:MP4CUT_DIR)){$d.InitialDirectory=$env:MP4CUT_DIR};" +
+  "if($d.ShowDialog($f) -eq 'OK'){$d.FileName}";
 const PICK_FOLDER =
   "$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='保存するフォルダを選んでください';" +
   "if($d.ShowDialog($f) -eq 'OK'){$d.SelectedPath}";
@@ -459,6 +471,47 @@ const server = http.createServer(async (req, res) => {
       const info = await probe(f);
       state.probed.set(f, info);
       return sendJson(res, 200, { info });
+    }
+    // 編集内容を、ファイルに保存する(動画そのものは保存しない。どの動画の、どこからどこまで、などだけ)
+    if (url.pathname === '/api/saveproject') {
+      const p = body.project;
+      if (!p || !Array.isArray(p.videos) || !Array.isArray(p.clips)) throw new Error('保存する内容がありません');
+      const name = String(body.name || '編集').replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').slice(0, 100); // ファイル名に使えない文字は _ に
+      const out = await psDialog(SAVE_PROJECT, { MP4CUT_NAME: name, MP4CUT_DIR: String(body.dir || '') });
+      if (!out) return sendJson(res, 200, { canceled: true });
+      const data = { app: 'mp4-cutter', version: 1, savedAt: new Date().toISOString(), videos: p.videos, clips: p.clips, settings: p.settings, outDir: p.outDir };
+      fs.writeFileSync(out, JSON.stringify(data, null, 2), 'utf8');
+      return sendJson(res, 200, { path: out });
+    }
+    // 保存した編集内容を開く。動画が見つからないものは、missing で知らせる
+    if (url.pathname === '/api/openproject') {
+      const f = await psDialog(OPEN_PROJECT, { MP4CUT_DIR: String(body.dir || '') });
+      if (!f) return sendJson(res, 200, { canceled: true });
+      let p;
+      try { p = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { throw new Error('編集ファイルを読めませんでした'); }
+      if (!p || p.app !== 'mp4-cutter' || !Array.isArray(p.videos) || !Array.isArray(p.clips)) throw new Error('このツールの編集ファイルではありません');
+      const infos = [];
+      const missing = [];
+      for (const v of p.videos.slice(0, 200)) {
+        if (typeof v !== 'string') continue;
+        try {
+          if (!fs.existsSync(v)) throw new Error('なし');
+          const i = await probe(v);
+          state.probed.set(v, i);
+          infos.push(i);
+        } catch { missing.push(v); }
+      }
+      const found = new Map(infos.map((i) => [i.file, i]));
+      const clips = [];
+      for (const c of p.clips.slice(0, 200)) {
+        const i = c && found.get(c.file);
+        if (!i || !(Number.isFinite(c.start) && Number.isFinite(c.end) && c.start >= 0 && c.end > c.start)) continue;
+        clips.push({
+          file: i.file, start: c.start, end: Math.min(c.end, i.duration),
+          rotate: ROTATIONS.includes(c.rotate) ? c.rotate : 0, fit: FITS.includes(c.fit) ? c.fit : 'fit', auto: !!c.auto,
+        });
+      }
+      return sendJson(res, 200, { path: f, infos, clips, missing, settings: p.settings ? cleanSettings(p.settings) : null, outDir: typeof p.outDir === 'string' ? p.outDir : '' });
     }
     if (url.pathname === '/api/pickfolder') {
       const d = await psDialog(PICK_FOLDER);

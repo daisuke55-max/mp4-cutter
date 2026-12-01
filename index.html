@@ -163,9 +163,14 @@
       <section class="panel" id="vidPanel">
         <div class="phead">
           <h2><span class="no">1</span>選んだ動画</h2>
-          <button class="primary" id="pick" title="まとめて選ぶときは、Ctrl を押しながらクリックします">動画選択</button>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button class="sm" id="openProj" title="保存した編集内容(.mp4cut)を開きます">開く</button>
+            <button class="sm" id="saveProj" title="いまの編集内容を、ファイルに保存します(動画そのものは保存しません)" disabled>保存</button>
+            <button class="primary" id="pick" title="まとめて選ぶときは、Ctrl を押しながらクリックします">動画選択</button>
+          </div>
         </div>
         <div class="err" id="loadErr"></div>
+        <p class="hint" id="projMsg" style="margin:0 0 4px" hidden></p>
         <div class="list" id="vids"></div>
       </section>
 
@@ -319,6 +324,7 @@
   function renderVideos() {
     const box = $('vids');
     box.innerHTML = '';
+    $('saveProj').disabled = !videos.length;
     if (!videos.length) { box.appendChild(span('empty', 'まだ選んでいません。右上の「動画選択」で選びます。選んだ動画は、何も指定しなければ、まるごと使います。')); return; }
     videos.forEach((i) => {
       const it = document.createElement('div');
@@ -608,10 +614,54 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   };
   $('closeOut').onclick = () => $('outDlg').close();
   // 解像度・画質・速さ・音・つなげるの選択は、変えるたびに覚えておく
-  const saveSettings = () => api('/api/settings', {
+  const currentSettings = () => ({
     height: Number($('height').value), crf: Number($('crf').value),
     audio: $('audio').checked, merge: $('merge').checked, speed: $('speed').value,
-  }).catch(() => {});
+  });
+  const saveSettings = () => api('/api/settings', currentSettings()).catch(() => {});
+
+  // ---- 編集内容を、ファイルに保存する・開く(動画そのものは保存しない。どの動画の、どこからどこまで、向き・大きさ・順番など) ----
+  let projDir = ''; // 前に保存した・開いた場所(次も、そこから始める)
+  // 場所は長いので、ファイル名だけ出す(マウスを乗せると、場所の全体が出る)
+  const projNote = (t, path) => { $('projMsg').textContent = t + (path ? path.split(/[\\/]/).pop() : ''); $('projMsg').title = path || ''; $('projMsg').hidden = !t; };
+  $('saveProj').onclick = async () => {
+    $('loadErr').textContent = '';
+    projNote('');
+    try {
+      const r = await api('/api/saveproject', {
+        name: videos.length ? videos[0].name.replace(/\.[^.]+$/, '') + '_編集' : '編集',
+        dir: projDir || $('outDir').value.trim(),
+        project: {
+          videos: videos.map((i) => i.file),
+          clips: clips.map((c) => ({ file: c.file, start: c.start, end: c.end, rotate: c.rotate || 0, fit: c.fit || 'fit', auto: !!c.auto })),
+          settings: currentSettings(),
+          outDir: $('outDir').value.trim(),
+        },
+      });
+      if (r.path) { projDir = dirOf(r.path); projNote('保存しました: ', r.path); }
+    } catch (e) { $('loadErr').textContent = e.message; }
+  };
+  $('openProj').onclick = async () => {
+    if (videos.length && !confirm('いまの編集内容を閉じて、保存した編集内容を開きます(保存していない変更は、消えます)。よろしいですか?')) return;
+    $('loadErr').textContent = '';
+    projNote('');
+    let r;
+    try { r = await api('/api/openproject', { dir: projDir || $('outDir').value.trim() }); } catch (e) { $('loadErr').textContent = e.message; return; }
+    if (r.canceled) return;
+    projDir = dirOf(r.path);
+    videos = r.infos;
+    clips = r.clips.map((c) => ({ ...c, name: (videos.find((i) => i.file === c.file) || {}).name || '' }));
+    cur = null;
+    pv = null;
+    if (r.settings) applySettings(r.settings);
+    $('outDir').value = r.outDir || (videos[0] ? dirOf(videos[0].file) : '');
+    if (videos.length) showVideo(videos[0]);
+    else { v.removeAttribute('src'); v.load(); updateEditor(); }
+    renderVideos();
+    renderClips();
+    projNote('開きました: ', r.path);
+    if (r.missing.length) $('loadErr').textContent = '見つからない動画があります(場所を移したり、名前を変えたりしていませんか?): ' + r.missing.map((m) => m.split(/[\\/]/).pop()).join('、');
+  };
   const applySettings = (s) => {
     if (!s) return;
     if ([...$('height').options].some((o) => o.value === String(s.height))) $('height').value = String(s.height);
