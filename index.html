@@ -37,14 +37,14 @@
 
   /* 画面全体: 左(範囲) + 右(選んだ動画と、書き出す内容の一覧)。パソコンの画面1枚に収める */
   .app { display: flex; flex-direction: column; height: 100vh; }
-  .work { --rw: minmax(440px, 36%); flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--rw); gap: 0; padding: 12px; }
+  .work { --rw: minmax(440px, 36%); flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--rw); gap: 0; padding: 6px; }
   /* 左右の境目: つまんで左右に動かすと、幅が変わる。ダブルクリックで元に戻る */
   .splitter { cursor: col-resize; position: relative; touch-action: none; }
   .splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; border-radius: 1px; background: transparent; transition: background .15s; }
   .splitter:hover::after, .splitter.drag::after { background: var(--accent); }
   body.resizing { cursor: col-resize; user-select: none; }
-  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; }
-  .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; display: flex; flex-direction: column; min-height: 0; }
+  .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
   .right { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
   #vidPanel { flex: 0 0 auto; max-height: 32%; }
   #clipPanel { flex: 1 1 0; }
@@ -152,6 +152,7 @@
         <span>〜</span>
         <input type="text" class="time" id="endT" value="" aria-label="終了">
         <button id="setEnd">ここを終了 (O)</button>
+        <button class="primary" id="add" title="開始から終了までを、③の一覧に追加します">追加</button>
         <span class="rangeLen" id="rangeLen" title="開始から終了までの長さ">長さ 0:00:00</span>
       </div>
       <div class="row ctl">
@@ -160,7 +161,6 @@
         <label class="hint" style="margin:0" for="addFit">枠への入れ方</label>
         <select id="addFit"></select>
         <span class="sep"></span>
-        <button class="primary" id="add">この範囲を追加</button>
         <button id="addWhole">この動画を、まるごと追加</button>
       </div>
     </section>
@@ -833,7 +833,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   const work = document.querySelector('.work');
   const setRightWidth = (px) => {
     if (px === null) { work.style.removeProperty('--rw'); return; }
-    const inner = work.clientWidth - 24 - 6; // 左右の余白と、境目の分を引く
+    const inner = work.clientWidth - 12 - 6; // 左右の余白(6+6)と、境目の分を引く
     const w = Math.round(Math.max(MIN_RIGHT, Math.min(inner - MIN_LEFT, px)));
     work.style.setProperty('--rw', w + 'px');
   };
@@ -850,7 +850,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   sp.addEventListener('pointermove', (e) => {
     if (!sp.classList.contains('drag')) return;
     const r = work.getBoundingClientRect();
-    setRightWidth(r.right - 12 - e.clientX - 3);
+    setRightWidth(r.right - 6 - e.clientX - 3);
   });
   const endSplit = () => {
     if (!sp.classList.contains('drag')) return;
