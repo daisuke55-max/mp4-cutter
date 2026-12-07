@@ -35,7 +35,7 @@
   h2 small { color: var(--sub); font-weight: normal; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
 
-  /* 画面全体: 左(範囲を決める) + 右(選んだ動画と、書き出す内容の一覧)。パソコンの画面1枚に収める */
+  /* 画面全体: 左(範囲) + 右(選んだ動画と、書き出す内容の一覧)。パソコンの画面1枚に収める */
   .app { display: flex; flex-direction: column; height: 100vh; }
   .work { --rw: minmax(440px, 36%); flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--rw); gap: 0; padding: 12px; }
   /* 左右の境目: つまんで左右に動かすと、幅が変わる。ダブルクリックで元に戻る */
@@ -115,10 +115,10 @@
 <body>
 <div class="app">
   <div class="work">
-    <!-- 2. 範囲を決める(作業の中心) -->
+    <!-- 2. 範囲(作業の中心) -->
     <section class="panel nocur" id="editPanel">
       <div class="phead">
-        <h2><span class="no">2</span>範囲を決める<small id="curName"></small></h2>
+        <h2><span class="no">2</span>範囲<small id="curName"></small></h2>
         <label class="chk hint" style="margin:0"><input type="checkbox" id="pvOn" checked> 仕上がりの形で見る</label>
       </div>
       <div id="stage">
@@ -368,7 +368,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     $('pick').disabled = false;
   };
 
-  // ---- 2. 範囲を決める ----
+  // ---- 2. 範囲 ----
   function updateEditor() {
     $('editPanel').classList.toggle('nocur', !cur);
     $('emptyMsg').hidden = !!cur;
