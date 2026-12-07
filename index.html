@@ -127,7 +127,7 @@
         <p class="overlay" id="noPlay" hidden>この動画は、ブラウザでは再生できないようです。下の時間の欄に、直接入力してください。</p>
       </div>
       <div class="row ctl" id="bar">
-        <button id="pvPlay" title="画面のクリックや、スペースキーでも、再生・停止できます">▶</button>
+        <button id="pvPlay" title="画面のクリックや、スペースキーでも、再生・停止できます。画面の上でマウスのホイールを回すと、1秒ずつ(Shift を押しながらで10秒ずつ)動きます">▶</button>
         <span class="tm" id="tmNow">0:00:00</span>
         <div id="seekBar" role="slider" aria-label="再生する位置" title="クリックか、つまんで動かすと、その位置に移ります"><div id="seekFill"></div><div id="seekKnob"></div></div>
         <span class="tm" id="tmAll">0:00:00</span>
@@ -521,6 +521,21 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   syncVol();
   // プレビューの画面をクリックしても、再生・停止できる(元の動画のまま見ているときは、ブラウザの標準の動きに任せる)
   $('stage').addEventListener('click', () => { if (cur) v.paused ? v.play() : v.pause(); });
+  // マウスのホイール(スクロール)で、時間を動かす。下に回すと進み、上に回すと戻る。1目盛りで1秒、Shift を押しながらで10秒
+  let wheelAcc = 0;
+  const onWheel = (e) => {
+    if (!cur) return;
+    e.preventDefault();
+    let d = e.deltaY || e.deltaX; // Shift を押すと、横のスクロールとして届くことがある
+    if (e.deltaMode === 1) d *= 40; // 行の単位で届いたとき
+    else if (e.deltaMode === 2) d *= 800; // ページの単位で届いたとき
+    let step = 0;
+    if (Math.abs(d) >= 50) step = Math.sign(d); // マウスのホイール: 1目盛り(1回届く)ごとに1回。届く量は、画面の拡大率で変わるので、量では数えない
+    else { wheelAcc += d; if (Math.abs(wheelAcc) >= 100) { step = Math.sign(wheelAcc); wheelAcc = 0; } } // タッチパッドの細かい動きは、ためてから
+    if (!step) return;
+    v.currentTime = Math.min(cur.duration, Math.max(0, v.currentTime + step * (e.shiftKey ? 10 : 1)));
+  };
+  ['stage', 'bar'].forEach((id) => $(id).addEventListener('wheel', onWheel, { passive: false }));
   $('addRot').onclick = () => { setAddRot((addRot + 90) % 360); pv = null; renderClips(); };
   $('addFit').addEventListener('change', () => { pv = null; renderClips(); });
   $('height').addEventListener('change', updatePreview);
