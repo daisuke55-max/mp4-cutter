@@ -157,10 +157,8 @@
       <div class="row ctl">
         <span class="hint" style="margin:0">向き</span>
         <button id="addRot" title="押すたびに、右に90度ずつ回ります">↻ そのまま</button>
-        <label class="hint" style="margin:0" for="addFit">枠への入れ方</label>
+        <label class="hint" style="margin:0" for="addFit" title="枠への入れ方。大きくすると、はみ出た所は切れます">サイズ</label>
         <select id="addFit"></select>
-        <span class="sep"></span>
-        <button id="addWhole">この動画を、まるごと追加</button>
       </div>
     </section>
 
@@ -572,10 +570,6 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     updateLen();
     renderClips();
   };
-  $('addWhole').onclick = () => {
-    insertClip({ file: cur.file, name: cur.name, start: 0, end: cur.duration, rotate: addRot, fit: $('addFit').value, auto: false });
-    renderClips();
-  };
 
   // ---- 3. 書き出す内容の一覧 ----
   function totalText() {
@@ -590,7 +584,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     if (pv && !clips.includes(pv.clip)) pv = null;
     const box = $('segs');
     box.innerHTML = '';
-    if (!clips.length) box.appendChild(span('empty', videos.length ? '書き出す内容がありません。左で範囲を追加するか、「この動画を、まるごと追加」を押します。' : '動画を選ぶと、ここに並びます。'));
+    if (!clips.length) box.appendChild(span('empty', videos.length ? '書き出す内容がありません。左の「範囲」で、範囲を決めて「追加」を押します(開始・終了を、動画の最初と最後にすれば、まるごと入ります)。' : '動画を選ぶと、ここに並びます。'));
     clips.forEach((c, i) => {
       const it = document.createElement('div');
       it.className = 'item' + (pv && pv.clip === c ? ' cur' : '');
@@ -605,13 +599,13 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
       sel.style.minWidth = '7.5em';
       const fsel = document.createElement('select'); // この素材だけの、枠への入れ方
       fsel.className = 'sm';
-      fsel.title = '枠への入れ方';
+      fsel.title = 'サイズ(枠への入れ方)';
       fillSelect(fsel, FITS_SHORT);
       fsel.value = c.fit || 'fit';
       fsel.onchange = () => { c.fit = fsel.value; updatePreview(); };
       const swap = (a, b) => { [clips[a], clips[b]] = [clips[b], clips[a]]; renderClips(); };
       ctrl.append(
-        span('lbl', '向き'), sel, span('lbl', '枠'), fsel,
+        span('lbl', '向き'), sel, span('lbl', 'サイズ'), fsel,
         button('見る', () => {
           const vid = videos.find((x) => x.file === c.file);
           if (vid && vid !== cur) { showVideo(vid); v.addEventListener('loadedmetadata', () => (v.currentTime = c.start), { once: true }); }
