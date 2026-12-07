@@ -69,6 +69,7 @@
   #seekKnob { position: absolute; top: 3px; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); transform: translateX(-50%); box-shadow: 0 0 0 2px var(--card); }
   #volBar { width: 90px; accent-color: var(--accent); cursor: pointer; }
   .tm { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--sub); }
+  .rangeLen { font-variant-numeric: tabular-nums; font-weight: bold; color: var(--accent); margin: 0 4px; white-space: nowrap; }
   .pos { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: bold; margin: 0 6px; }
   #editPanel.nocur .ctl { opacity: .45; pointer-events: none; }
   #editPanel:not(.nocur) #stage { cursor: pointer; }
@@ -151,6 +152,7 @@
         <span>〜</span>
         <input type="text" class="time" id="endT" value="" aria-label="終了">
         <button id="setEnd">ここを終了 (O)</button>
+        <span class="rangeLen" id="rangeLen" title="開始から終了までの長さ">長さ 0:00:00</span>
         <span class="hint" style="margin:0 0 0 6px">キー: ← →(10秒)、Shift+← →(1秒)、スペース・画面クリック(再生・停止)</span>
       </div>
       <div class="row ctl">
@@ -383,6 +385,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     pv = null; // 「見る」で見ていた素材の設定は、動画を変えたら、やめる
     $('startT').value = '0:00:00';
     $('endT').value = fmt(i.duration);
+    updateLen();
     renderVideos();
     updateEditor();
   }
@@ -534,8 +537,16 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   document.querySelectorAll('[data-seek]').forEach((b) => (b.onclick = () => {
     v.currentTime = Math.min(cur.duration, Math.max(0, v.currentTime + Number(b.dataset.seek)));
   }));
-  $('setStart').onclick = () => ($('startT').value = fmt(Math.floor(v.currentTime)));
-  $('setEnd').onclick = () => ($('endT').value = fmt(Math.ceil(v.currentTime)));
+  $('setStart').onclick = () => { $('startT').value = fmt(Math.floor(v.currentTime)); updateLen(); };
+  $('setEnd').onclick = () => { $('endT').value = fmt(Math.ceil(v.currentTime)); updateLen(); };
+  // 開始から終了までの長さを、「ここを終了」の右に出す
+  function updateLen() {
+    const s = parse($('startT').value), e = parse($('endT').value);
+    const ok = s >= 0 && e > s;
+    $('rangeLen').textContent = ok ? '長さ ' + fmt(e - s) : '長さ —';
+    $('rangeLen').style.color = ok ? '' : 'var(--warn)';
+  }
+  ['startT', 'endT'].forEach((id) => $(id).addEventListener('input', updateLen));
 
   // 一覧に素材を入れる。何も指定していない、まるごとの素材があれば、その場所に入れ替える。なければ、同じ動画の素材の近く(時間の順)に入れる
   function insertClip(c) {
@@ -558,6 +569,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     insertClip({ file: cur.file, name: cur.name, start: s, end: Math.min(e, cur.duration), rotate: addRot, fit: $('addFit').value, auto: false });
     $('startT').value = fmt(e);
     $('endT').value = fmt(cur.duration);
+    updateLen();
     renderClips();
   };
   $('addWhole').onclick = () => {
