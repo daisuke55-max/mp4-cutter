@@ -70,6 +70,8 @@
   #volBar { width: 90px; accent-color: var(--accent); cursor: pointer; }
   .tm { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--sub); }
   #add { font-variant-numeric: tabular-nums; }
+  #add.over { background: #b8620b; border-color: #b8620b; color: #fff; } /* 上書きのとき */
+  #addNew { padding: 6px 8px; }
   .pos { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: bold; margin: 0 6px; }
   #editPanel.nocur .ctl { opacity: .45; pointer-events: none; }
   #editPanel:not(.nocur) #stage { cursor: pointer; }
@@ -157,6 +159,7 @@
         <label class="hint" style="margin:0" for="addFit" title="枠への入れ方。大きくすると、はみ出た所は切れます">サイズ</label>
         <select id="addFit"></select>
         <button class="primary" id="add" title="開始から終了までを、③の一覧に追加します(ボタンの時間は、追加する長さです)">追加：00:00:00</button>
+        <button id="addNew" title="上書きをやめて、新しく追加するように戻します" hidden>✕</button>
       </div>
     </section>
 
@@ -555,8 +558,18 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     // 長さは、「追加」のボタンの中に出す(例: 追加：00:15:30)
     const p2 = (n) => String(n).padStart(2, '0');
     const d = Math.max(0, Math.floor(e - s));
-    $('add').textContent = ok ? `追加：${p2(Math.floor(d / 3600))}:${p2(Math.floor((d % 3600) / 60))}:${p2(d % 60)}` : '追加：--:--:--';
+    const over = overTarget();
+    const word = over ? '上書き' : '追加';
+    $('add').textContent = ok ? `${word}：${p2(Math.floor(d / 3600))}:${p2(Math.floor((d % 3600) / 60))}:${p2(d % 60)}` : `${word}：--:--:--`;
+    $('add').classList.toggle('over', !!over);
+    $('add').title = over ? `③の ${clips.indexOf(over) + 1} 番目の開始・終了を、この時間に書き換えます(✕で、新しく追加に戻ります)` : '開始から終了までを、③の一覧に追加します(ボタンの時間は、追加する長さです)';
+    $('addNew').hidden = !over;
   }
+  // 「見る」で選んだ素材(上書きする相手)。いま見ている動画の素材のときだけ
+  function overTarget() {
+    return pv && clips.includes(pv.clip) && cur && pv.clip.file === cur.file ? pv.clip : null;
+  }
+  $('addNew').onclick = () => { pv = null; renderClips(); }; // 上書きをやめる
   ['startT', 'endT'].forEach((id) => $(id).addEventListener('input', updateLen));
 
   // 一覧に素材を入れる。何も指定していない、まるごとの素材があれば、その場所に入れ替える。なければ、同じ動画の素材の近く(時間の順)に入れる
@@ -577,6 +590,14 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     const s = parse($('startT').value), e = parse($('endT').value);
     if (!(s >= 0 && e > s)) return alert('開始より後の終了時間を入れてください');
     if (e > cur.duration + 1) return alert('終了が、動画の長さを超えています');
+    const over = overTarget();
+    if (over) {
+      over.start = s;
+      over.end = Math.min(e, cur.duration);
+      over.auto = false;
+      renderClips();
+      return;
+    }
     insertClip({ file: cur.file, name: cur.name, start: s, end: Math.min(e, cur.duration), rotate: addRot, fit: $('addFit').value, auto: false });
     $('startT').value = fmt(e);
     $('endT').value = fmt(cur.duration);
@@ -595,6 +616,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   }
   function renderClips() {
     if (pv && !clips.includes(pv.clip)) pv = null;
+    updateLen();
     const box = $('segs');
     box.innerHTML = '';
     if (!clips.length) box.appendChild(span('empty', videos.length ? '書き出す内容がありません。左の「範囲」で、範囲を決めて「追加」を押します(開始・終了を、動画の最初と最後にすれば、まるごと入ります)。' : '動画を選ぶと、ここに並びます。'));
