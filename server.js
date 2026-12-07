@@ -81,6 +81,15 @@ const OPEN_PROJECT =
   "$d.Filter='動画カットの編集ファイル (*.mp4cut)|*.mp4cut|すべてのファイル|*.*';" +
   "if($env:MP4CUT_DIR -and (Test-Path -LiteralPath $env:MP4CUT_DIR)){$d.InitialDirectory=$env:MP4CUT_DIR};" +
   "if($d.ShowDialog($f) -eq 'OK'){$d.FileName}";
+// 元の動画を、ごみ箱に入れる(完全には消さない)。ごみ箱のない場所(ネットワーク、USBメモリなど)のものは、入れずに残す
+const TRASH_FILES =
+  "Add-Type -AssemblyName Microsoft.VisualBasic;" +
+  "foreach($p in ($env:MP4CUT_FILES | ConvertFrom-Json)){" +
+  "try{if($p.StartsWith('\\\\')){'SKIP' + [char]9 + $p;continue};" +
+  "$d=New-Object System.IO.DriveInfo([System.IO.Path]::GetPathRoot($p));" +
+  "if($d.DriveType -ne 'Fixed'){'SKIP' + [char]9 + $p;continue};" +
+  "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,'OnlyErrorDialogs','SendToRecycleBin');" +
+  "'OK' + [char]9 + $p}catch{'ERR' + [char]9 + $p + [char]9 + $_.Exception.Message}}";
 const PICK_FOLDER =
   "$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.Description='保存するフォルダを選んでください';" +
   "if($d.ShowDialog($f) -eq 'OK'){$d.SelectedPath}";
@@ -156,7 +165,10 @@ function saveSettings(s) {
 
 // 読み込んだ動画(場所 → 情報)と、書き出しの状況
 const state = { probed: new Map() };
-const job = { running: false, cancel: false, merging: false, total: 0, index: 0, percent: 0, results: [], error: null, child: null };
+// sources: 書き出しがうまくいったときの、元の動画の場所(ごみ箱に入れてよいのは、この中だけ)
+const job = { running: false, cancel: false, merging: false, total: 0, index: 0, percent: 0, results: [], error: null, child: null, sources: [] };
+// プレビューのために開いている動画(ごみ箱に入れる前に、閉じる)
+const openStreams = new Set();
 let lastPing = Date.now();
 
 function uniquePath(p) {
@@ -287,7 +299,7 @@ async function runJob(body) {
   });
   const n = clips.length;
   const merge = !!body.merge && n > 1;
-  Object.assign(job, { running: true, cancel: false, total: n, index: 0, percent: 0, merging: false, results: [], error: null });
+  Object.assign(job, { running: true, cancel: false, total: n, index: 0, percent: 0, merging: false, results: [], error: null, sources: [] });
   let work = null;
   try {
     fs.mkdirSync(body.outDir, { recursive: true });
@@ -327,6 +339,7 @@ async function runJob(body) {
       await concatSegments(work, n, out);
       job.results.push({ file: out, name: path.basename(out), size: fs.statSync(out).size, dur: clips.reduce((a, c) => a + (c.end - c.start), 0) });
     }
+    job.sources = [...new Set(clips.map((c) => c.file))];
   } catch (e) {
     job.error = e.message;
   } finally {
@@ -390,6 +403,8 @@ function serveVideo(req, res, url) {
     ...(m ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
   });
   const rs = fs.createReadStream(f, { start, end });
+  openStreams.add(rs);
+  rs.on('close', () => openStreams.delete(rs));
   rs.on('error', () => res.destroy());
   res.on('close', () => rs.destroy());
   rs.pipe(res);
@@ -430,7 +445,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && url.pathname === '/video') return serveVideo(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/status')
-      return sendJson(res, 200, { running: job.running, merging: job.merging, total: job.total, index: job.index, percent: job.percent, results: job.results, error: job.error });
+      return sendJson(res, 200, { running: job.running, merging: job.merging, total: job.total, index: job.index, percent: job.percent, results: job.results, error: job.error, sources: job.sources });
     if (req.method === 'GET' && url.pathname === '/api/state')
       return sendJson(res, 200, { ffmpeg: !!FFMPEG && !!FFPROBE, settings: loadSettings() });
 
@@ -526,6 +541,28 @@ const server = http.createServer(async (req, res) => {
       job.cancel = true;
       if (job.child) job.child.kill();
       return sendJson(res, 200, { ok: true });
+    }
+    // 書き出しが終わったあと、元の動画を、ごみ箱に入れる(書き出しに使った動画だけ。書き出した動画があることを確かめてから)
+    if (url.pathname === '/api/trash') {
+      if (job.running || job.error || !job.results.length) throw new Error('書き出しが終わってから、使えます');
+      if (!job.results.every((r) => fs.existsSync(r.file) && fs.statSync(r.file).size > 0)) throw new Error('書き出した動画が見つからないので、元の動画は残します');
+      const files = Array.isArray(body.files) ? body.files : [];
+      if (!files.length || !files.every((x) => typeof x === 'string' && job.sources.includes(x))) throw new Error('ごみ箱に入れる動画が正しくありません');
+      // プレビューで開いている動画を閉じる(開いたままだと、ごみ箱に入れられないため)
+      for (const rs of openStreams) if (files.includes(rs.path)) rs.destroy();
+      await new Promise((r) => setTimeout(r, 300));
+      const out = await psDialog(TRASH_FILES, { MP4CUT_FILES: JSON.stringify(files) });
+      const done = [], skipped = [], failed = [];
+      for (const line of out.split(/\r?\n/)) {
+        const [kind, p, msg] = line.split('\t');
+        if (!p) continue;
+        if (kind === 'OK' && !fs.existsSync(p)) done.push(p);
+        else if (kind === 'SKIP') skipped.push(p);
+        else failed.push({ file: p, message: msg || 'ごみ箱に入れられませんでした' });
+      }
+      for (const p of done) state.probed.delete(p);
+      job.sources = job.sources.filter((x) => !done.includes(x));
+      return sendJson(res, 200, { done, skipped, failed });
     }
     if (url.pathname === '/api/reveal') {
       const hit = job.results.find((r) => r.file === body.file);

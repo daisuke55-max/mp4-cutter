@@ -238,6 +238,13 @@
     <tbody id="res"></tbody>
   </table>
   <p class="hint" id="resSum"></p>
+  <div id="trashBox" hidden style="margin-top:8px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">
+    <div class="row" style="margin:0">
+      <button id="trashBtn">元の動画を、ごみ箱に入れる…</button>
+      <span class="hint" id="trashHint" style="margin:0"></span>
+    </div>
+    <p class="hint" id="trashMsg" style="margin:6px 0 0"></p>
+  </div>
 </dialog>
 
 <script>
@@ -680,6 +687,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   $('run').onclick = async () => {
     $('runErr').textContent = '';
     $('resTbl').hidden = true; $('resSum').textContent = '';
+    $('trashBox').hidden = true; $('trashMsg').textContent = '';
     try {
       await api('/api/run', {
         clips: clips.map((c) => ({ file: c.file, start: c.start, end: c.end, rotate: c.rotate || 0, fit: c.fit || 'fit' })),
@@ -691,6 +699,51 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     } catch (e) { $('runErr').textContent = e.message; }
   };
   $('cancel').onclick = () => api('/api/cancel', {});
+
+  // ---- 書き出しが終わったあと、元の動画を、ごみ箱に入れる(完全には消さない。ごみ箱から元に戻せる) ----
+  let lastSources = []; // 書き出しに使った、元の動画の場所
+  const baseName = (p) => p.split(/[\\/]/).pop();
+  function showTrash() {
+    $('trashBox').hidden = !lastSources.length && !$('trashMsg').textContent; // 結果の文は、残しておく
+    $('trashBtn').hidden = !lastSources.length;
+    const total = lastSources.reduce((a, p) => a + ((videos.find((i) => i.file === p) || {}).size || 0), 0);
+    $('trashHint').textContent = lastSources.length ? `書き出しに使った元の動画 ${lastSources.length} 本${total ? `(合計 ${bytes(total)})` : ''}` : '';
+  }
+  $('trashBtn').onclick = async () => {
+    const files = lastSources.slice();
+    if (!files.length) return;
+    const list = files.map((p) => '・' + baseName(p)).join('\n');
+    if (!confirm(`次の元の動画 ${files.length} 本を、ごみ箱に入れます。\n\n${list}\n\n書き出した動画は、残ります。ごみ箱からは、元に戻せます。よろしいですか?`)) return;
+    $('trashMsg').textContent = '';
+    $('trashBtn').disabled = true;
+    // プレビューで開いている動画を閉じる(開いたままだと、ごみ箱に入れられないため)
+    const curFile = cur ? cur.file : null;
+    if (curFile && files.includes(curFile)) { v.removeAttribute('src'); v.load(); }
+    hv.removeAttribute('src'); hv.load(); hvSrc = '';
+    let r;
+    try { r = await api('/api/trash', { files }); } catch (e) { $('trashMsg').textContent = e.message; $('trashBtn').disabled = false; return; }
+    $('trashBtn').disabled = false;
+    // ごみ箱に入れた動画は、一覧からも外す
+    videos = videos.filter((i) => !r.done.includes(i.file));
+    clips = clips.filter((c) => !r.done.includes(c.file));
+    if (curFile && files.includes(curFile)) {
+      const still = videos.find((i) => i.file === curFile);
+      cur = null;
+      if (still) showVideo(still);
+      else if (videos.length) showVideo(videos[videos.length - 1]);
+      else updateEditor();
+    }
+    renderVideos();
+    renderClips();
+    lastSources = lastSources.filter((p) => !r.done.includes(p));
+    showTrash();
+    const msg = [];
+    if (r.done.length) msg.push(`ごみ箱に入れました(${r.done.length} 本): ${r.done.map(baseName).join('、')}`);
+    if (r.skipped.length) msg.push(`ごみ箱のない場所(ネットワークやUSBメモリなど)にあるので、そのまま残しました: ${r.skipped.map(baseName).join('、')}`);
+    if (r.failed.length) msg.push(`ごみ箱に入れられませんでした(ほかのソフトで開いていませんか?): ${r.failed.map((x) => baseName(x.file)).join('、')}`);
+    $('trashMsg').textContent = msg.join(' / ');
+    showTrash();
+  };
 
   // 書き出しの進み具合を、画面に出す(書き出しの画面を閉じても、下のボタンに進み具合が出る)
   function poll() {
@@ -727,6 +780,8 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
         clearInterval(timer);
         $('run').disabled = !clips.length;
         if (s.error) $('runErr').textContent = s.error;
+        lastSources = !s.error && s.results.length && Array.isArray(s.sources) ? s.sources.slice() : [];
+        showTrash();
         if (s.results.length) {
           const out = s.results.reduce((a, r) => a + r.size, 0);
           // 元の動画の、同じ長さ分の大きさ(目安)
