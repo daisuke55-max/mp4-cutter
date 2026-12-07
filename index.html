@@ -624,6 +624,10 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
           if (vid && vid !== cur) { showVideo(vid); v.addEventListener('loadedmetadata', () => (v.currentTime = c.start), { once: true }); }
           else v.currentTime = c.start;
           pv = { clip: c }; // この素材の向き・枠への入れ方で、仕上がりを見る
+          // この素材の開始・終了を、②の開始・終了の欄に入れる
+          $('startT').value = fmt(c.start);
+          $('endT').value = fmt(c.end);
+          updateLen();
           renderClips();
         }),
         button('削除', () => { clips.splice(i, 1); renderClips(); }),
