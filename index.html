@@ -37,16 +37,17 @@
 
   /* 画面全体: 左(範囲) + 右(選んだ動画と、書き出す内容の一覧)。パソコンの画面1枚に収める */
   .app { display: flex; flex-direction: column; height: 100vh; }
-  .work { --rw: minmax(440px, 36%); flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--rw); gap: 0; padding: 6px; }
+  .work { --rw: minmax(440px, 36%); flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 5px var(--rw); gap: 0; padding: 0; background: var(--card); }
   /* 左右の境目: つまんで左右に動かすと、幅が変わる。ダブルクリックで元に戻る */
+  /* 左右の区切り線(つまめる幅は5px、見える線は1px)。マウスを乗せると、緑の太い線になる */
   .splitter { cursor: col-resize; position: relative; touch-action: none; }
-  .splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; border-radius: 1px; background: transparent; transition: background .15s; }
-  .splitter:hover::after, .splitter.drag::after { background: var(--accent); }
+  .splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px; background: var(--line); transition: background .15s; }
+  .splitter:hover::after, .splitter.drag::after { left: 1px; width: 3px; background: var(--accent); }
   body.resizing { cursor: col-resize; user-select: none; }
-  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; display: flex; flex-direction: column; min-height: 0; }
+  .panel { background: var(--card); border: none; border-radius: 0; padding: 7px 9px; display: flex; flex-direction: column; min-height: 0; }
   .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-  .right { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-  #vidPanel { flex: 0 0 auto; max-height: 32%; }
+  .right { display: flex; flex-direction: column; gap: 0; min-height: 0; }
+  #vidPanel { flex: 0 0 auto; max-height: 32%; border-bottom: 1px solid var(--line); } /* ①と③の区切り線 */
   #clipPanel { flex: 1 1 0; }
   .list { flex: 1; min-height: 0; overflow: auto; }
 
@@ -106,7 +107,8 @@
   /* 画面が狭いときは、縦に並べる */
   @media (max-width: 980px) {
     .app { height: auto; }
-    .work { grid-template-columns: 1fr; gap: 12px; }
+    .work { grid-template-columns: 1fr; gap: 0; }
+    #editPanel { border-bottom: 1px solid var(--line); }
     .splitter { display: none; }
     #stage { flex: none; height: 50vh; }
     #vidPanel, #clipPanel { max-height: none; flex: none; }
@@ -867,7 +869,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   const work = document.querySelector('.work');
   const setRightWidth = (px) => {
     if (px === null) { work.style.removeProperty('--rw'); return; }
-    const inner = work.clientWidth - 12 - 6; // 左右の余白(6+6)と、境目の分を引く
+    const inner = work.clientWidth - 5; // 区切り線の分を引く
     const w = Math.round(Math.max(MIN_RIGHT, Math.min(inner - MIN_LEFT, px)));
     work.style.setProperty('--rw', w + 'px');
   };
@@ -884,7 +886,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   sp.addEventListener('pointermove', (e) => {
     if (!sp.classList.contains('drag')) return;
     const r = work.getBoundingClientRect();
-    setRightWidth(r.right - 6 - e.clientX - 3);
+    setRightWidth(r.right - e.clientX - 2);
   });
   const endSplit = () => {
     if (!sp.classList.contains('drag')) return;
