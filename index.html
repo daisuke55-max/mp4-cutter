@@ -373,7 +373,11 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     $('pick').disabled = true;
     try {
       const r = await api('/api/pick', {});
-      if (r.infos) addVideos(r.infos);
+      if (r.infos && r.infos.length) addVideos(r.infos);
+      // 読めなかった動画があれば、名前と理由を知らせる(読めた動画は、そのまま使える)
+      if (r.failed && r.failed.length) {
+        $('loadErr').textContent = `読めなかった動画が ${r.failed.length} 本あります(この動画は外しました): ` + r.failed.map((x) => `${x.name}(${x.message})`).join('、');
+      }
     } catch (e) { $('loadErr').textContent = e.message; }
     $('pick').disabled = false;
   };

@@ -466,17 +466,20 @@ const server = http.createServer(async (req, res) => {
       if (!out) return sendJson(res, 200, { canceled: true });
       const files = out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
       files.sort((a, b) => path.basename(a).localeCompare(path.basename(b), 'ja', { numeric: true })); // 初めは、ファイル名の順
+      // 読める動画だけを使う。読めなかった動画は、名前と理由を知らせる(1本読めなくても、ほかは続けられるように)
       const infos = [];
+      const failed = [];
       for (const f of files) {
         try {
+          if (!fs.existsSync(f)) throw new Error('ファイルが見つかりません');
           const i = await probe(f);
           state.probed.set(f, i);
           infos.push(i);
         } catch (e) {
-          throw new Error(`${path.basename(f)}: ${e.message}`);
+          failed.push({ name: path.basename(f), message: e.message });
         }
       }
-      return sendJson(res, 200, { infos });
+      return sendJson(res, 200, { infos, failed });
     }
     // ファイルの場所を貼り付けて、動画を選ぶ
     if (url.pathname === '/api/setpath') {
