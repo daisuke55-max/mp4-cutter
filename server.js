@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const os = require('os');
 
 const TOKEN = crypto.randomBytes(16).toString('hex');
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.mkv', '.avi', '.m4v', '.webm', '.ts', '.mts', '.m2ts', '.rm', '.rmvb', '.wmv', '.flv']);
@@ -138,7 +139,7 @@ const ROTATE_FILTER = { 0: null, 90: 'transpose=1', 270: 'transpose=2', 180: 'hf
 // 枠への入れ方: fit = 枠に収める(余った所は黒)、110〜200 = その割合(%)に大きくして、はみ出た所は切る、fill = 枠いっぱいに広げて、はみ出た所は切る
 const FITS = ['fit', '110', '120', '130', '140', '150', '160', '170', '180', '190', '200', 'fill'];
 const PRESETS = { fast: 'veryfast', normal: 'medium', slow: 'slow' };
-const DEFAULT_SETTINGS = { height: 720, crf: 26, audio: true, merge: true, speed: 'fast' };
+const DEFAULT_SETTINGS = { height: 720, crf: 26, audio: true, merge: true, speed: 'fast', label: false };
 const SETTINGS_FILE = path.join(process.env.APPDATA || __dirname, 'mp4-cutter', 'settings.json');
 function cleanSettings(s) {
   const o = { ...DEFAULT_SETTINGS };
@@ -146,6 +147,7 @@ function cleanSettings(s) {
   if (s && Number.isInteger(s.crf) && s.crf >= 16 && s.crf <= 40) o.crf = s.crf;
   if (s && typeof s.audio === 'boolean') o.audio = s.audio;
   if (s && typeof s.merge === 'boolean') o.merge = s.merge;
+  if (s && typeof s.label === 'boolean') o.label = s.label;
   if (s && Object.hasOwn(PRESETS, s.speed)) o.speed = s.speed;
   return o;
 }
@@ -231,6 +233,15 @@ function scaleToFrame(ctx, fit) {
   } else f = `scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2`;
   return f + ',setsar=1' + (ctx.fps ? `,fps=${ctx.fps}` : '');
 }
+// 動画の左上に、元の動画のファイル名を入れる(日本語の名前も出るよう、Windows の日本語の字体を使う)
+const LABEL_FONT = ['meiryo.ttc', 'YuGothM.ttc', 'msgothic.ttc']
+  .map((n) => path.join(process.env.WINDIR || 'C:\\Windows', 'Fonts', n))
+  .find((p) => fs.existsSync(p));
+const filterPath = (p) => "'" + p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, '') + "'"; // ffmpeg の指定の中で使える形にする
+function labelFilter(textFile) {
+  const font = LABEL_FONT ? `fontfile=${filterPath(LABEL_FONT)}:` : '';
+  return `drawtext=${font}textfile=${filterPath(textFile)}:expansion=none:fontsize=h/22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=8:x=12:y=12`; // expansion=none: 「%」などの記号も、そのまま出す
+}
 function encodeClip(info, clip, opt, ctx, outFile) {
   const dur = clip.end - clip.start;
   const whole = clip.start <= 0 && clip.end >= info.duration; // 動画まるごとのときは、長さを切らない
@@ -248,6 +259,7 @@ function encodeClip(info, clip, opt, ctx, outFile) {
   if (rot) vf.push(rot); // 向きを変えてから、大きさを決める
   if (ctx) vf.push(scaleToFrame(ctx, clip.fit));
   else if (opt.height > 0) vf.push(`scale=-2:'min(${opt.height},ih)'`); // 元より大きくはしない
+  if (clip.labelFile) vf.push(labelFilter(clip.labelFile)); // 大きさを決めたあとに、文字を入れる
   if (vf.length) args.push('-vf', vf.join(','));
   args.push('-c:v', 'libx264', '-preset', presetOf(opt), '-crf', String(opt.crf), '-pix_fmt', 'yuv420p');
   if (opt.audio) {
@@ -326,7 +338,16 @@ async function runJob(body) {
       }
       // 枠の入れ方を変えた素材は、それぞれの大きさの枠に入れる(つなげないとき、または同じものだけをつなげるとき)
       const ctx = uni || (c.fit !== 'fit' ? frameFor([turnedSize(c.info, c.rotate)], body.height) : null);
-      await encodeClip(c.info, c, body, ctx, out);
+      if (body.label) {
+        // ファイル名(拡張子なし)を、一時ファイルに書いて渡す(記号が入っていても、そのまま出るように)
+        c.labelFile = path.join(os.tmpdir(), `mp4cutter_label_${process.pid}_${i}.txt`);
+        fs.writeFileSync(c.labelFile, path.parse(c.file).name, 'utf8');
+      }
+      try {
+        await encodeClip(c.info, c, body, ctx, out);
+      } finally {
+        if (c.labelFile) try { fs.unlinkSync(c.labelFile); } catch { /* 残っても害はない */ }
+      }
       if (!merge) job.results.push({ file: out, name: path.basename(out), size: fs.statSync(out).size, dur: c.end - c.start, src: c.info.file });
       job.percent = 100;
     }
@@ -468,6 +489,7 @@ function validateRun(b) {
   if (!(Number.isInteger(b.crf) && b.crf >= 16 && b.crf <= 40)) throw new Error('画質が正しくありません');
   if (b.speed !== undefined && !Object.hasOwn(PRESETS, b.speed)) throw new Error('処理の速さが正しくありません');
   if (typeof b.audio !== 'boolean') throw new Error('音の設定が正しくありません');
+  if (b.label !== undefined && typeof b.label !== 'boolean') throw new Error('ファイル名の設定が正しくありません');
   if (typeof b.outDir !== 'string' || !path.isAbsolute(b.outDir)) throw new Error('保存先が正しくありません');
 }
 

@@ -246,6 +246,7 @@
   <div class="row" style="margin-top:10px">
     <label class="chk"><input type="checkbox" id="audio" checked> 音も残す</label>
     <label class="chk"><input type="checkbox" id="merge" checked> 順番につなげて、1つのファイルにする</label>
+    <label class="chk" title="書き出した動画の左上に、元の動画のファイル名(拡張子なし)を入れます"><input type="checkbox" id="label"> ファイル名を左上に入れる</label>
   </div>
   <div class="field" style="margin-top:10px"><label for="outDir">保存先のフォルダ</label>
     <div class="row" style="margin:0"><input type="text" id="outDir" class="grow"><button id="pickDir">変更…</button></div></div>
@@ -710,7 +711,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   // 解像度・画質・速さ・音・つなげるの選択は、変えるたびに覚えておく
   const currentSettings = () => ({
     height: Number($('height').value), crf: Number($('crf').value),
-    audio: $('audio').checked, merge: $('merge').checked, speed: $('speed').value,
+    audio: $('audio').checked, merge: $('merge').checked, speed: $('speed').value, label: $('label').checked,
   });
   const saveSettings = () => api('/api/settings', currentSettings()).catch(() => {});
 
@@ -763,9 +764,10 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     if ([...$('speed').options].some((o) => o.value === s.speed)) $('speed').value = s.speed;
     $('audio').checked = s.audio;
     $('merge').checked = s.merge;
+    $('label').checked = !!s.label;
     renderClips();
   };
-  ['height', 'crf', 'speed', 'audio'].forEach((id) => $(id).addEventListener('change', saveSettings));
+  ['height', 'crf', 'speed', 'audio', 'label'].forEach((id) => $(id).addEventListener('change', saveSettings));
   $('merge').onchange = () => { renderClips(); $('outSummary').textContent = totalText(); saveSettings(); };
 
   $('pickDir').onclick = async () => {
@@ -779,7 +781,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
       await api('/api/run', {
         clips: clips.map((c) => ({ file: c.file, start: c.start, end: c.end, rotate: c.rotate || 0, fit: c.fit || 'fit' })),
         height: Number($('height').value), crf: Number($('crf').value),
-        audio: $('audio').checked, merge: $('merge').checked, speed: $('speed').value, outDir: $('outDir').value.trim(),
+        audio: $('audio').checked, merge: $('merge').checked, speed: $('speed').value, label: $('label').checked, outDir: $('outDir').value.trim(),
       });
       running = true;
       poll();
