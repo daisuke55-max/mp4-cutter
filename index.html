@@ -47,7 +47,12 @@
   .panel { background: var(--card); border: none; border-radius: 0; padding: 7px 9px; display: flex; flex-direction: column; min-height: 0; }
   .phead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
   .right { display: flex; flex-direction: column; gap: 0; min-height: 0; }
-  #vidPanel { flex: 0 0 auto; max-height: 32%; border-bottom: 1px solid var(--line); } /* ①と③の区切り線 */
+  #vidPanel { flex: 0 0 auto; max-height: 32%; }
+  /* ①と③の区切り線(つまめる高さは5px、見える線は1px)。上下に動かすと、①と③の高さが変わる */
+  .hsplit { flex: 0 0 5px; cursor: row-resize; position: relative; touch-action: none; }
+  .hsplit::after { content: ''; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: var(--line); transition: background .15s; }
+  .hsplit:hover::after, .hsplit.drag::after { top: 1px; height: 3px; background: var(--accent); }
+  body.resizing-v { cursor: row-resize; user-select: none; }
   #clipPanel { flex: 1 1 0; }
   .list { flex: 1; min-height: 0; overflow: auto; }
 
@@ -110,9 +115,10 @@
     .app { height: auto; }
     .work { grid-template-columns: 1fr; gap: 0; }
     #editPanel { border-bottom: 1px solid var(--line); overflow: visible; }
-    .splitter { display: none; }
+    .splitter, .hsplit { display: none; }
     #stage { flex: none; height: 50vh; }
-    #vidPanel, #clipPanel { max-height: none; flex: none; }
+    #vidPanel, #clipPanel { max-height: none !important; height: auto !important; flex: none; }
+    #vidPanel { border-bottom: 1px solid var(--line); }
     .list { flex: none; overflow: visible; }
   }
 </style>
@@ -183,6 +189,8 @@
         <p class="hint" id="projMsg" style="margin:0 0 4px" hidden></p>
         <div class="list" id="vids"></div>
       </section>
+
+      <div class="hsplit" id="hsplit" title="つまんで上下に動かすと、①と③の高さを変えられます(ダブルクリックで、元に戻ります)"></div>
 
       <!-- 3. 書き出す内容の一覧(作業の中心) -->
       <section class="panel" id="clipPanel">
@@ -880,7 +888,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   window.addEventListener('resize', () => { if (savedRight) setRightWidth(savedRight); });
   const sp = $('splitter');
   sp.addEventListener('pointerdown', (e) => {
-    sp.setPointerCapture(e.pointerId);
+    try { sp.setPointerCapture(e.pointerId); } catch { /* なくても動く */ }
     sp.classList.add('drag');
     document.body.classList.add('resizing');
   });
@@ -903,6 +911,45 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     setRightWidth(null);
     try { localStorage.removeItem('mp4cutter.rightW'); } catch { /* 覚えられなくても使える */ }
   });
+  // ---- ①と③の区切り線で、①と③の高さを変える(このパソコンのブラウザに覚えておく) ----
+  const MIN_TOP = 70, MIN_BOTTOM = 120;
+  const rightCol = document.querySelector('.right');
+  const vp = $('vidPanel');
+  const hs = $('hsplit');
+  const setVidHeight = (px) => {
+    if (px === null) { vp.style.removeProperty('height'); vp.style.removeProperty('max-height'); return; }
+    const h = Math.round(Math.max(MIN_TOP, Math.min(rightCol.clientHeight - 5 - MIN_BOTTOM, px)));
+    vp.style.height = h + 'px';
+    vp.style.maxHeight = 'none';
+  };
+  let savedVid = null;
+  try { const n = Number(localStorage.getItem('mp4cutter.vidH')); if (n > 0) savedVid = n; } catch { /* 覚えられなくても使える */ }
+  setVidHeight(savedVid);
+  window.addEventListener('resize', () => { if (savedVid) setVidHeight(savedVid); });
+  hs.addEventListener('pointerdown', (e) => {
+    try { hs.setPointerCapture(e.pointerId); } catch { /* なくても動く */ }
+    hs.classList.add('drag');
+    document.body.classList.add('resizing-v');
+  });
+  hs.addEventListener('pointermove', (e) => {
+    if (!hs.classList.contains('drag')) return;
+    setVidHeight(e.clientY - rightCol.getBoundingClientRect().top - 2);
+  });
+  const endHSplit = () => {
+    if (!hs.classList.contains('drag')) return;
+    hs.classList.remove('drag');
+    document.body.classList.remove('resizing-v');
+    savedVid = parseInt(vp.style.height, 10) || null;
+    try { if (savedVid) localStorage.setItem('mp4cutter.vidH', String(savedVid)); } catch { /* 覚えられなくても使える */ }
+  };
+  hs.addEventListener('pointerup', endHSplit);
+  hs.addEventListener('pointercancel', endHSplit);
+  hs.addEventListener('dblclick', () => {
+    savedVid = null;
+    setVidHeight(null);
+    try { localStorage.removeItem('mp4cutter.vidH'); } catch { /* 覚えられなくても使える */ }
+  });
+
   api('/api/state').then((s) => { if (!s.ffmpeg) $('loadErr').textContent = 'ffmpeg が見つかりません。'; applySettings(s.settings); }).catch(() => {});
 })();
 </script>
