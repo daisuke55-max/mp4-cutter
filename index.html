@@ -334,7 +334,6 @@
     for (const i of list) {
       if (videos.some((x) => x.file === i.file)) continue;
       videos.push(i);
-      clips.push({ file: i.file, name: i.name, start: 0, end: i.duration, rotate: 0, fit: 'fit', auto: true }); // 初めは、まるごと使う
       last = i;
     }
     if (!last) return;
@@ -357,7 +356,7 @@
     const box = $('vids');
     box.innerHTML = '';
     $('saveProj').disabled = !videos.length;
-    if (!videos.length) { box.appendChild(span('empty', 'まだ選んでいません。右上の「動画選択」で選びます。選んだ動画は、何も指定しなければ、まるごと使います。')); return; }
+    if (!videos.length) { box.appendChild(span('empty', 'まだ選んでいません。右上の「動画選択」で選びます。')); return; }
     videos.forEach((i) => {
       const it = document.createElement('div');
       it.className = 'item' + (i === cur ? ' cur' : '');
@@ -641,7 +640,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     updateLen();
     const box = $('segs');
     box.innerHTML = '';
-    if (!clips.length) box.appendChild(span('empty', videos.length ? '書き出す内容がありません。左の「範囲」で、範囲を決めて「追加」を押します(開始・終了を、動画の最初と最後にすれば、まるごと入ります)。' : '動画を選ぶと、ここに並びます。'));
+    if (!clips.length) box.appendChild(span('empty', videos.length ? '書き出す内容がありません。左の「範囲」で、開始・終了を決めて「追加」を押すと、ここに並びます(動画を選んだ直後は、動画の最初から最後までになっているので、そのまま「追加」を押すと、まるごと入ります)。' : '動画を選んで、左の「範囲」で「追加」を押すと、ここに並びます。'));
     clips.forEach((c, i) => {
       const it = document.createElement('div');
       it.className = 'item clip' + (pv && pv.clip === c ? ' cur' : '');
