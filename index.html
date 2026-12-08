@@ -91,6 +91,11 @@
   .item.pick.cur .name::before { content: '▶ '; color: var(--accent); }
   .item .top { display: flex; align-items: baseline; gap: 8px; }
   .item .num { flex: none; color: var(--sub); font-size: 13px; width: 1.6em; text-align: right; }
+  /* ③の一覧: 左に、範囲の最初の画面を小さく出す */
+  .item.clip { display: flex; gap: 8px; align-items: flex-start; }
+  .item.clip .body { flex: 1; min-width: 0; }
+  .item.clip .ctrl { margin-left: 0; }
+  .thumb { flex: none; width: 80px; height: 45px; margin-top: 2px; object-fit: contain; background: #000; border-radius: 4px; }
   .item .name { flex: 1; min-width: 0; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .meta { flex: none; color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
   .item .ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 5px 0 0 2.2em; }
@@ -639,14 +644,22 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
     if (!clips.length) box.appendChild(span('empty', videos.length ? '書き出す内容がありません。左の「範囲」で、範囲を決めて「追加」を押します(開始・終了を、動画の最初と最後にすれば、まるごと入ります)。' : '動画を選ぶと、ここに並びます。'));
     clips.forEach((c, i) => {
       const it = document.createElement('div');
-      it.className = 'item' + (pv && pv.clip === c ? ' cur' : '');
+      it.className = 'item clip' + (pv && pv.clip === c ? ' cur' : '');
+      // 範囲の最初の画面(向きも反映)。読めないときは、黒いまま
+      const thumb = document.createElement('img');
+      thumb.className = 'thumb';
+      thumb.alt = '';
+      thumb.loading = 'lazy';
+      const thumbSrc = () => `/thumb?t=${token}&f=${encodeURIComponent(c.file)}&s=${Math.round(c.start * 10) / 10}&r=${c.rotate || 0}`;
+      thumb.src = thumbSrc();
+      thumb.onerror = () => { thumb.removeAttribute('src'); thumb.onerror = null; };
       const top = document.createElement('div');
       top.className = 'top';
       top.append(span('num', i + 1), span('name', c.name + (c.auto ? '(まるごと)' : '')), span('meta', `${fmt(c.start)}〜${fmt(c.end)}(${fmt(c.end - c.start)})`));
       const ctrl = document.createElement('div');
       ctrl.className = 'ctrl';
       // この素材だけの向き。押すたびに、右に90度ずつ回す
-      const sel = button('↻ ' + rotName(c.rotate || 0), () => { c.rotate = ((c.rotate || 0) + 90) % 360; sel.textContent = '↻ ' + rotName(c.rotate); updatePreview(); });
+      const sel = button('↻ ' + rotName(c.rotate || 0), () => { c.rotate = ((c.rotate || 0) + 90) % 360; sel.textContent = '↻ ' + rotName(c.rotate); thumb.src = thumbSrc(); updatePreview(); });
       sel.title = '押すたびに、右に90度ずつ回ります';
       sel.style.minWidth = '7.5em';
       const fsel = document.createElement('select'); // この素材だけの、枠への入れ方
@@ -674,7 +687,10 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
         button('↑', () => swap(i, i - 1), i === 0),
         button('↓', () => swap(i, i + 1), i === clips.length - 1),
       );
-      it.append(top, ctrl);
+      const body = document.createElement('div');
+      body.className = 'body';
+      body.append(top, ctrl);
+      it.append(thumb, body);
       box.appendChild(it);
     });
     $('total').textContent = totalText();

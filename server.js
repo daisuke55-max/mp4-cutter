@@ -410,6 +410,49 @@ function serveVideo(req, res, url) {
   rs.pipe(res);
 }
 
+// ③の一覧に出す、小さな画面(範囲の最初の画面)。ffmpeg で1枚だけ取り出す(rm なども使える)
+const thumbCache = new Map(); // 同じものは、作り直さない
+let thumbRunning = 0;
+const thumbWaiting = [];
+async function makeThumb(info, sec, rot) {
+  const key = info.file + '|' + sec + '|' + rot;
+  if (thumbCache.has(key)) return thumbCache.get(key);
+  // 一度に作るのは2枚まで(パソコンが重くならないように)
+  if (thumbRunning >= 2) await new Promise((r) => thumbWaiting.push(r));
+  thumbRunning++;
+  try {
+    const vf = (ROTATE_FILTER[rot] ? ROTATE_FILTER[rot] + ',' : '') + 'scale=160:-2';
+    const args = ['-hide_banner', '-loglevel', 'error', '-ss', String(sec), '-i', info.file, '-frames:v', '1', '-vf', vf, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '5', 'pipe:1'];
+    const buf = await new Promise((resolve) => {
+      const p = spawn(FFMPEG, args, { windowsHide: true });
+      const chunks = [];
+      p.stdout.on('data', (d) => chunks.push(d));
+      p.stderr.on('data', () => {});
+      p.on('error', () => resolve(null));
+      p.on('close', () => resolve(chunks.length ? Buffer.concat(chunks) : null));
+    });
+    if (buf) {
+      thumbCache.set(key, buf);
+      if (thumbCache.size > 300) thumbCache.delete(thumbCache.keys().next().value);
+    }
+    return buf;
+  } finally {
+    thumbRunning--;
+    const next = thumbWaiting.shift();
+    if (next) next();
+  }
+}
+async function serveThumb(res, url) {
+  const info = state.probed.get(url.searchParams.get('f') || '');
+  const sec = Number(url.searchParams.get('s'));
+  const rot = Number(url.searchParams.get('r') || 0);
+  if (!info || !FFMPEG || !(sec >= 0 && sec <= info.duration) || !ROTATIONS.includes(rot)) return res.writeHead(404).end();
+  const buf = await makeThumb(info, Math.round(sec * 10) / 10, rot);
+  if (!buf) return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=3600' });
+  res.end(buf);
+}
+
 function validateRun(b) {
   if (job.running) throw new Error('いま書き出し中です');
   if (!Array.isArray(b.clips) || b.clips.length === 0 || b.clips.length > 200) throw new Error('書き出す範囲を追加してください');
@@ -444,6 +487,7 @@ const server = http.createServer(async (req, res) => {
       return res.writeHead(403).end();
 
     if (req.method === 'GET' && url.pathname === '/video') return serveVideo(req, res, url);
+    if (req.method === 'GET' && url.pathname === '/thumb') return serveThumb(res, url);
     if (req.method === 'GET' && url.pathname === '/api/status')
       return sendJson(res, 200, { running: job.running, merging: job.merging, total: job.total, index: job.index, percent: job.percent, results: job.results, error: job.error, sources: job.sources });
     if (req.method === 'GET' && url.pathname === '/api/state')
