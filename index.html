@@ -199,7 +199,7 @@
           <button class="primary" id="openOut" title="書き出しの画面を開きます" disabled>書き出し</button>
         </div>
         <div class="list" id="segs"></div>
-        <div class="foot">
+        <div class="foot" id="clipFoot" hidden>
           <p class="hint" id="total" style="margin:0"></p>
         </div>
       </section>
@@ -678,6 +678,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
       box.appendChild(it);
     });
     $('total').textContent = totalText();
+    $('clipFoot').hidden = !clips.length; // 書き出す内容がないときは、合計の欄(上の線ごと)を隠す
     $('merge').disabled = clips.length < 2;
     if (!running) $('openOut').disabled = !clips.length;
     updatePreview();
