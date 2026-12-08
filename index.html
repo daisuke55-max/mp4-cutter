@@ -99,7 +99,7 @@
   .foot { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 6px; }
   button.big { width: 100%; padding: 10px; font-size: 16px; margin-top: 8px; }
 
-  /* 書き出しの画面(「書き出しへ進む」で開く) */
+  /* 書き出しの画面(③の右上の「書き出し」で開く) */
   dialog#outDlg { border: none; border-radius: 14px; padding: 18px 20px; width: min(780px, 94vw); background: var(--card); color: var(--text); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
   dialog#outDlg::backdrop { background: rgba(0, 0, 0, .45); }
   .field { display: flex; flex-direction: column; gap: 3px; }
@@ -194,11 +194,13 @@
 
       <!-- 3. 書き出す内容の一覧(作業の中心) -->
       <section class="panel" id="clipPanel">
-        <div class="phead"><h2><span class="no">3</span>書き出す内容の一覧</h2></div>
+        <div class="phead">
+          <h2><span class="no">3</span>書き出す内容の一覧</h2>
+          <button class="primary" id="openOut" title="書き出しの画面を開きます" disabled>書き出し</button>
+        </div>
         <div class="list" id="segs"></div>
         <div class="foot">
           <p class="hint" id="total" style="margin:0"></p>
-          <button class="primary big" id="openOut" disabled>書き出しへ進む…</button>
         </div>
       </section>
     </div>
@@ -828,7 +830,10 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
       const now = s.merging ? '1つのファイルにつなげています…' : `${s.index + 1} / ${s.total} 件目を書き出し中… ${Math.floor(s.percent)}%`;
       $('progText').textContent = s.running ? now : (s.error ? '' : '完了しました');
       $('openOut').disabled = false;
-      $('openOut').textContent = s.running ? `書き出し中: ${now}(押すと、くわしく見られます)` : (s.error ? '書き出しへ進む…(前回はエラーでした)' : '完了しました(押すと、結果を見られます)');
+      // ボタンは小さいので、短く出す(くわしくは、押して開く書き出しの画面で)
+      const all = s.merging ? 99 : Math.min(99, Math.floor(((s.index + s.percent / 100) / Math.max(1, s.total)) * 100));
+      $('openOut').textContent = s.running ? `書き出し中 ${all}%` : (s.error ? '書き出し(前回エラー)' : '書き出し(完了)');
+      $('openOut').title = s.running ? now + '(押すと、くわしく見られます)' : s.error ? '前回の書き出しは、エラーで止まりました(押すと、くわしく見られます)' : '書き出しが終わりました(押すと、結果を見られます)';
       $('res').innerHTML = '';
       s.results.forEach((r) => {
         const tr = document.createElement('tr');
