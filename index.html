@@ -45,7 +45,7 @@
   .splitter:hover::after, .splitter.drag::after { left: 1px; width: 3px; background: var(--accent); }
   body.resizing { cursor: col-resize; user-select: none; }
   .panel { background: var(--card); border: none; border-radius: 0; padding: 7px 9px; display: flex; flex-direction: column; min-height: 0; }
-  .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+  .phead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
   .right { display: flex; flex-direction: column; gap: 0; min-height: 0; }
   #vidPanel { flex: 0 0 auto; max-height: 32%; border-bottom: 1px solid var(--line); } /* ①と③の区切り線 */
   #clipPanel { flex: 1 1 0; }
@@ -74,6 +74,7 @@
   #add.over { background: #b8620b; border-color: #b8620b; color: #fff; } /* 上書きのとき */
   #addNew { padding: 6px 8px; }
   .pos { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: bold; margin: 0 6px; }
+  #editPanel { overflow-y: auto; } /* ②を狭くしてボタンが何段にもなったときは、②の中だけスクロール(画面全体は動かさない) */
   #editPanel.nocur .ctl { opacity: .45; pointer-events: none; }
   #editPanel:not(.nocur) #stage { cursor: pointer; }
 
@@ -108,7 +109,7 @@
   @media (max-width: 980px) {
     .app { height: auto; }
     .work { grid-template-columns: 1fr; gap: 0; }
-    #editPanel { border-bottom: 1px solid var(--line); }
+    #editPanel { border-bottom: 1px solid var(--line); overflow: visible; }
     .splitter { display: none; }
     #stage { flex: none; height: 50vh; }
     #vidPanel, #clipPanel { max-height: none; flex: none; }
@@ -865,7 +866,7 @@ ${i.width}×${i.height} / ${bytes(i.size)}`;
   updateEditor();
 
   // ---- 左右の境目で、② と ①③ の幅を変える(このパソコンのブラウザに覚えておく) ----
-  const MIN_LEFT = 420, MIN_RIGHT = 400;
+  const MIN_LEFT = 200, MIN_RIGHT = 220; // ぎりぎりまで動かせるように(狭いときは、ボタンが次の段に回る)
   const work = document.querySelector('.work');
   const setRightWidth = (px) => {
     if (px === null) { work.style.removeProperty('--rw'); return; }
