@@ -240,7 +240,7 @@ const LABEL_FONT = ['meiryo.ttc', 'YuGothM.ttc', 'msgothic.ttc']
 const filterPath = (p) => "'" + p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, '') + "'"; // ffmpeg の指定の中で使える形にする
 function labelFilter(textFile) {
   const font = LABEL_FONT ? `fontfile=${filterPath(LABEL_FONT)}:` : '';
-  return `drawtext=${font}textfile=${filterPath(textFile)}:expansion=none:fontsize=h/22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=8:x=12:y=12`; // expansion=none: 「%」などの記号も、そのまま出す
+  return `drawtext=${font}textfile=${filterPath(textFile)}:expansion=none:fontsize=h/32:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6:x=10:y=10`; // expansion=none: 「%」などの記号も、そのまま出す
 }
 function encodeClip(info, clip, opt, ctx, outFile) {
   const dur = clip.end - clip.start;
